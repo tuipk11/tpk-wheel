@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>วงล้อปาร์ตี้ TPK</title>
+<meta name="claude:search" content="เกมวงล้อสุ่มสำหรับปาร์ตี้ เลือกชุดคำสั่ง รายชื่อคน หรือเมนู แก้ช่องเองได้ แล้วกดหมุนบนมือถือ">
+<style>
+:root{--bg:#1b1140;--card:#2a1d5c;--fg:#fff;--mut:#bdb3e6;--hi:#ffd23f}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(circle at 50% 0,#3d2a85,var(--bg) 70%) fixed;color:var(--fg);font-family:system-ui,"Noto Sans Thai",sans-serif;text-align:center}
+main{max-width:440px;margin:auto;padding:16px}
+button{font:inherit;border:0;border-radius:999px;padding:10px 14px;cursor:pointer;background:var(--card);color:var(--fg)}
+button[aria-pressed=true],.primary{background:var(--hi);color:#241500;font-weight:700}
+button:disabled{opacity:.5}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+<style>h1{margin:4px 0 10px;font-size:1.6rem}.tabs{display:flex;gap:6px;justify-content:center;flex-wrap:wrap}
+.stage{position:relative;margin:18px auto 14px;width:min(100%,380px);aspect-ratio:1}
+canvas{width:100%;height:100%}
+.pin{position:absolute;top:-8px;left:50%;margin-left:-16px;border:16px solid transparent;border-top:34px solid #fff;filter:drop-shadow(0 3px 3px #0008);z-index:1}
+#spin{position:absolute;inset:39%;border-radius:50%;padding:0;font-size:1.15rem;box-shadow:0 0 0 5px #fff}</style>
+<h1>🎉 วงล้อปาร์ตี้</h1>
+<div class="tabs" id="tabs"></div>
+<div class="stage"><div class="pin"></div><canvas id="wheel" width="760" height="760" aria-label="วงล้อสุ่ม"></canvas><button id="spin" class="primary">หมุน!</button></div>
+<style>details{background:var(--card);border-radius:16px;padding:12px;text-align:left}summary{cursor:pointer;font-weight:700}
+textarea{width:100%;height:170px;margin:10px 0 6px;border-radius:10px;border:0;padding:10px;font:inherit}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:.85rem;color:var(--mut)}</style>
+<details><summary>✏️ แก้ช่องบนวงล้อ</summary>
+<textarea id="items" aria-label="รายการ บรรทัดละ 1 ช่อง"></textarea>
+<div class="row"><span>บรรทัดละ 1 ช่อง (2–24 ช่อง)</span><button id="reset">คืนค่าเดิม</button><button id="del">🗑️ ลบหัวข้อ</button></div></details>
+<style>dialog{border:0;border-radius:22px;background:#fff;color:#241500;width:min(90vw,340px);text-align:center;padding:24px}
+dialog::backdrop{background:#000a}#win{font-size:1.7rem;font-weight:800;margin:10px 0 18px;overflow-wrap:anywhere}
+dialog button{background:#eee;color:#241500;margin:4px}dialog .primary{background:var(--hi)}</style>
+<dialog id="dlg"><div>🎊 ได้แก่…</div><div id="win"></div><button id="again" class="primary">หมุนต่อ</button><button id="drop">ตัดช่องนี้ออก</button></dialog>
+<style>#newName{width:100%;font:inherit;padding:10px;border-radius:10px;border:2px solid #ccc;margin:12px 0 6px}#err{color:#c1121f;font-size:.85rem;min-height:1.3em}</style>
+<dialog id="addDlg"><form id="addForm"><label for="newName">ชื่อหัวข้อใหม่</label>
+<input id="newName" maxlength="20" autocomplete="off" placeholder="เช่น จับรางวัล"><div id="err" role="alert"></div>
+<button class="primary">เพิ่ม</button><button type="button" id="cancel">ยกเลิก</button></form></dialog>
+</main>
+<script>
+const SETS={
+ "คำสั่งฮาๆ":["เต้นท่าไก่ 10 วิ","ชมคนซ้ายมือ 3 ข้อ","ร้องเพลง 1 ท่อน","ทำหน้าตลกให้ถ่ายรูป","เลียนเสียงเจ้านาย","รอด! พักได้","พูดอวยพรแบบนางงาม","เลือกคนมาโดนแทน"],
+ "ใครโดน":["พี่เอ","น้องบี","ลุงซี","ป้าดี","เจ๊อี","เฮียเอฟ"],
+ "กินอะไรดี":["หมูกระทะ","ส้มตำ","ชาบู","ซีฟู้ด","พิซซ่า","ก๋วยเตี๋ยว","ข้าวต้มโต้รุ่ง","แล้วแต่ (หมุนใหม่)"]};
+const COLORS=["#ff4d6d","#ffb703","#06d6a0","#3a86ff","#9b5de5","#fb5607","#00bbf9","#f15bb5"];
+const $=id=>document.getElementById(id), c=$("wheel").getContext("2d");
+let data={}, cur="คำสั่งฮาๆ", angle=0, spinning=false, winner=-1, ac;
+try{const s=JSON.parse(localStorage.getItem("tpk-wheel"));if(s){data=s.data||{};if(Object.hasOwn(SETS,s.cur)||Object.hasOwn(data,s.cur))cur=s.cur}}catch(e){}
+const list=()=>(data[cur]??SETS[cur].join("\n")).split("\n").map(s=>s.trim()).filter(Boolean).slice(0,24);
+function save(){try{localStorage.setItem("tpk-wheel",JSON.stringify({data,cur}))}catch(e){}}
+function draw(){
+ const L=list(),n=Math.max(L.length,1),a=2*Math.PI/n,R=372;
+ c.clearRect(0,0,760,760);c.save();c.translate(380,380);c.rotate(angle);
+ for(let i=0;i<n;i++){
+  c.beginPath();c.moveTo(0,0);c.arc(0,0,R,i*a,(i+1)*a);
+  c.fillStyle=COLORS[(i===n-1&&i%8===0&&n>1)?3:i%8];c.fill();c.strokeStyle="#fff";c.lineWidth=3;c.stroke();
+  c.save();c.rotate((i+.5)*a);c.fillStyle="#140a2e";c.textAlign="right";c.textBaseline="middle";
+  let size=n>16?22:n>10?27:32;const font=()=>c.font=`700 ${size}px system-ui,sans-serif`;font();
+  let t=L[i]||"";while(size>22&&c.measureText(t).width>255){size--;font()}if(c.measureText(t).width>255){const g=[...t];while(g.length&&c.measureText(g.join("")+"…").width>255)g.pop();t=g.join("")+"…"}
+  c.fillText(t,R-18,0);c.restore();
+ }
+ c.beginPath();c.arc(0,0,R,0,7);c.strokeStyle="#fff";c.lineWidth=12;c.stroke();c.restore();
+ $("spin").disabled=spinning||L.length<2;
+}
+function beep(f,d){try{ac??=new AudioContext();const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=f;g.gain.setValueAtTime(.08,ac.currentTime);g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+d);o.connect(g).connect(ac.destination);o.start();o.stop(ac.currentTime+d)}catch(e){}}
+function tabs(){
+ const add=document.createElement("button");add.textContent="＋ เพิ่มหัวข้อ";add.onclick=()=>{if(spinning)return;$("newName").value=$("err").textContent="";$("addDlg").showModal()};
+ $("tabs").replaceChildren(...[...new Set([...Object.keys(SETS),...Object.keys(data)])].map(k=>{const b=document.createElement("button");b.textContent=k;b.setAttribute("aria-pressed",k===cur);
+  b.onclick=()=>{if(spinning)return;cur=k;save();tabs()};return b}),add);
+ const own=!Object.hasOwn(SETS,cur);$("del").hidden=!own;$("reset").hidden=own;$("del").textContent="🗑️ ลบหัวข้อ";
+ $("items").value=data[cur]??SETS[cur].join("\n");draw();
+}
+$("items").oninput=e=>{data[cur]=e.target.value;save();draw()};
+$("reset").onclick=()=>{if(spinning)return;delete data[cur];save();tabs()};
+$("cancel").onclick=()=>$("addDlg").close();
+$("addForm").onsubmit=e=>{
+ e.preventDefault();const name=$("newName").value.trim();
+ if(!name||name==="__proto__"){$("err").textContent="ใส่ชื่อหัวข้อก่อนนะ";return}
+ if(Object.hasOwn(SETS,name)||Object.hasOwn(data,name)){$("err").textContent="มีหัวข้อนี้แล้ว";return}
+ data[name]="ตัวเลือก 1\nตัวเลือก 2";cur=name;save();$("addDlg").close();tabs();
+ document.querySelector("details").open=true;$("items").select();
+};
+$("del").onclick=()=>{if(spinning)return;
+ if($("del").textContent!=="แตะอีกครั้งเพื่อลบ"){$("del").textContent="แตะอีกครั้งเพื่อลบ";return}
+ delete data[cur];cur=Object.keys(SETS)[0];save();tabs()};
+$("spin").onclick=()=>{
+ const n=list().length;if(spinning||n<2)return;
+ spinning=true;$("items").disabled=true;draw();
+ const a=2*Math.PI/n,r=crypto.getRandomValues(new Uint32Array(2));
+ winner=r[0]%n;
+ const target=-Math.PI/2-(winner+.15+.7*r[1]/2**32)*a, from=angle, T=2*Math.PI;
+ const delta=6*T+(((target-from)%T)+T)%T, dur=matchMedia("(prefers-reduced-motion:reduce)").matches?300:5000;
+ const t0=performance.now();let last=-1;
+ (function step(now){
+  const p=Math.min(Math.max((now-t0)/dur,0),1);angle=from+delta*(1-(1-p)**4);
+  const k=Math.floor((-Math.PI/2-angle)/a);if(k!==last){last=k;beep(700,.04)}
+  draw();
+  if(p<1)return requestAnimationFrame(step);
+  spinning=false;$("items").disabled=false;draw();
+  $("win").textContent=list()[winner];$("drop").hidden=n<=2;$("dlg").showModal();
+  [523,659,784,1047].forEach((f,i)=>setTimeout(()=>beep(f,.25),i*110));navigator.vibrate?.(150);
+ })(t0);
+};
+$("again").onclick=()=>$("dlg").close();
+$("drop").onclick=()=>{const L=list();L.splice(winner,1);data[cur]=L.join("\n");save();$("dlg").close();tabs()};
+tabs();
+</script>
+</body>
+</html>
